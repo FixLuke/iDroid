@@ -52,7 +52,7 @@ permissions:
 env:
   RVG_COMMITTED_METALLIBS: 1
   NDK_VERSION: 29.0.14206865
-  XCODE_VERSION: "27.2"
+  XCODE_VERSION: "26.6"
   # s26-fix: the fork has no v* tags, so build-apk.sh takes the version from here.
   VERSION_NAME: "0.10-s26fix"
   VERSION_CODE: "962"
@@ -86,7 +86,7 @@ jobs:
   ios:
     needs: ios-kept
     if: needs.ios-kept.outputs.hit != 'true'
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
