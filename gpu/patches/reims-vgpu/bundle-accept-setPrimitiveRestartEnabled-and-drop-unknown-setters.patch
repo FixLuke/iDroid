@@ -1,0 +1,85 @@
+From bb80d9d4fa8f14cca093990d013a97bbfa663203 Mon Sep 17 00:00:00 2001
+From: FixLuke <FixLuke@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 19:44:48 +0100
+Subject: [PATCH] bundle: accept setPrimitiveRestartEnabled: and drop unknown
+ SPI setters on the render encoder
+
+cameracaptured on iOS 27 sends -setPrimitiveRestartEnabled: (no index) after
+-setAlphaTestReferenceValue:, and aborts on the unrecognized selector. Answer
+it as the indexed variant's reset, and log and drop any other private set...
+selector the render encoder does not answer instead of raising.
+---
+ guest/bundle/src/RgfxCommandObjects.mm  | 43 +++++++++++++++++++++++++
+ guest/bundle/tests/protocol_members.txt |  2 +-
+ 2 files changed, 44 insertions(+), 1 deletion(-)
+
+diff --git a/guest/bundle/src/RgfxCommandObjects.mm b/guest/bundle/src/RgfxCommandObjects.mm
+index 753d7ba..00a6dc6 100644
+--- a/guest/bundle/src/RgfxCommandObjects.mm
++++ b/guest/bundle/src/RgfxCommandObjects.mm
+@@ -5985,6 +5985,49 @@ RGFX_LOG_UNRECOGNIZED
+ 	}
+ }
+ 
++// The SPI without an index (cameracaptured sends it on iOS 27): Metal's strips restart at their
++// index type's all-ones index, which is what the host draws before any call, so a call goes back
++// to it whatever `enabled` says; turning restart off is not carried, as no op says so.
++- (void)setPrimitiveRestartEnabled:(BOOL)enabled
++{
++	(void)enabled;
++	if (_restartSet) {
++		_enc->renderSetPrimitiveRestartEnabled(kRgfxRestartAtAllOnes, false);
++		_restartSet = NO;
++	}
++}
++
++// A private setter this encoder does not answer is logged once and dropped, where NSObject would
++// raise: a system daemon that sends one (cameracaptured, at least twice on iOS 27) would otherwise
++// abort and restart in a loop. Only selectors named set..., which return nothing; any other is
++// raised as before, and respondsToSelector: still answers NO, as no method is added.
++- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
++{
++	NSMethodSignature *sig = [super methodSignatureForSelector:aSelector];
++	if (sig != nil)
++		return sig;
++	const char *name = sel_getName(aSelector);
++	if (std::strncmp(name, "set", 3) != 0)
++		return nil;
++	char types[64] = "v@:";
++	size_t n = 3;
++	for (const char *c = name; *c != '\0' && n + 1 < sizeof types; ++c)
++		if (*c == ':')
++			types[n++] = 'q';
++	types[n] = '\0';
++	return [NSMethodSignature signatureWithObjCTypes:types];
++}
++
++- (void)forwardInvocation:(NSInvocation *)anInvocation
++{
++	SEL sel = anInvocation.selector;
++	if (std::strncmp(sel_getName(sel), "set", 3) == 0) {
++		RgfxLogUnrecognized([self class], sel);
++		return;
++	}
++	[super forwardInvocation:anInvocation];
++}
++
+ // The vertex a primitive's flat inputs come from, which the host's encoder draws: mode 0 the
+ // first, as without a call, 1 the last (a triangle's third, strip triangle i's vertex i + 2, a
+ // line's second), as the Intel UHD 630's encoder answers it (measured, macOS 26.7.1).
+diff --git a/guest/bundle/tests/protocol_members.txt b/guest/bundle/tests/protocol_members.txt
+index 845618c..f54e908 100644
+--- a/guest/bundle/tests/protocol_members.txt
++++ b/guest/bundle/tests/protocol_members.txt
+@@ -1800,7 +1800,7 @@ setObjectIntersectionFunctionTables:withBufferRange: partial ray tracing
+ setObjectVisibleFunctionTable:atBufferIndex: partial function pointers
+ setObjectVisibleFunctionTables:withBufferRange: partial function pointers
+ setPointSize: absent %spi-neither
+-setPrimitiveRestartEnabled: absent %spi-neither
++setPrimitiveRestartEnabled: implemented
+ setPrimitiveRestartEnabled:index: implemented
+ setProvokingVertexMode: implemented
+ setStencilCleared gap what Metal's encoder does with it is not established; this does nothing
+-- 
+2.56.1
+
