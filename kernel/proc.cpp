@@ -1053,7 +1053,10 @@ bool should_shed_tier0(long total_kb, long avail_kb, long swap_total_kb, long sw
   if (total_kb <= 0) return false;
   long pct = avail_kb * 100 / total_kb;
   if (pct < shed_levels(total_kb).ondemand_pct) return true;
-  if (pct >= 35 || tier0_appex_count <= 16) return false;
+  // s26-fix: with 10 GB or more of host memory, 28% free is still several GB; Android's ZRAM swap
+  // (other apps') kept a 12 GB Galaxy S26 near 33% and shed Home Screen widgets every few seconds.
+  const long high_pct = total_kb >= 10L * 1024 * 1024 ? 28 : 35;
+  if (pct >= high_pct || tier0_appex_count <= 16) return false;
   long swap_used_kb = (swap_total_kb > swap_free_kb && swap_free_kb >= 0)
                           ? (swap_total_kb - swap_free_kb)
                           : 0;
