@@ -1702,7 +1702,10 @@ int shed_budget(long total_kb, long avail_kb, long swap_total_kb, long swap_free
   const ShedLevels levels = shed_levels(total_kb);
   if (pct < levels.severe_pct) return 16;
   if (pct < levels.ondemand_pct) return 8;
-  if (pct >= 35 || early_appex <= 16) return 0;
+  // s26-fix: with 10 GB or more of host memory, 28% free is still several GB; Android's ZRAM swap
+  // (other apps') kept a 12 GB Galaxy S26 near 33% and shed Home Screen widgets every few seconds.
+  const long high_pct = total_kb >= 10L * 1024 * 1024 ? 28 : 35;
+  if (pct >= high_pct || early_appex <= 16) return 0;
 
   // Above the low-memory threshold, shed only the excess. With 17 live
   // extensions and high swap use, one brings the count back to 16. A full
