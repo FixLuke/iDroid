@@ -54,8 +54,8 @@ env:
   NDK_VERSION: 29.0.14206865
   XCODE_VERSION: "27.2"
   # s26-fix: the fork has no v* tags, so build-apk.sh takes the version from here.
-  VERSION_NAME: "0.10-s26fix.5"
-  VERSION_CODE: "966"
+  VERSION_NAME: "0.10-s26fix.6"
+  VERSION_CODE: "967"
 
 jobs:
   ios-kept:

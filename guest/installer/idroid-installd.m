@@ -92,6 +92,18 @@ extern SInt32 displayNotice(CFTimeInterval timeout, CFOptionFlags flags, CFURLRe
                             CFStringRef alertMessage, CFStringRef defaultButtonTitle)
     __asm__("_CFUserNotificationDisplayNotice");
 
+// s26-fix: the alert for an Android call (CFUserNotification, as displayNotice above).
+typedef struct __CFUserNotification* IDroidUserNotificationRef;
+extern IDroidUserNotificationRef idroidNotificationCreate(CFAllocatorRef allocator, CFTimeInterval timeout,
+                                                          CFOptionFlags flags, SInt32* error,
+                                                          CFDictionaryRef dictionary)
+    __asm__("_CFUserNotificationCreate");
+extern SInt32 idroidNotificationReceiveResponse(IDroidUserNotificationRef note, CFTimeInterval timeout,
+                                                CFOptionFlags* responseFlags)
+    __asm__("_CFUserNotificationReceiveResponse");
+extern SInt32 idroidNotificationCancel(IDroidUserNotificationRef note)
+    __asm__("_CFUserNotificationCancel");
+
 static NSString* const kTransactions = @"/private/var/mobile/Library/iDroidInstallTransactions";
 static NSString* const kInbox = @"/private/var/mobile/Media/iDroidInbox";
 static NSString* const kJBApps = @"/private/var/jb/Applications";
@@ -787,8 +799,71 @@ static void scan(void) {
   registerJBApps();
 }
 
+// s26-fix: Android's ringing call, shown on iOS. The app writes the caller to
+// /private/var/tmp/idroid-call/ring and sends 'P'; the answer goes back as the file
+// /private/var/tmp/idroid-call/answer holding "answer", "decline" or "android", which the app
+// watches. 'p': the call stopped ringing, so the alert goes.
+static NSString* const kCallDir = @"/private/var/tmp/idroid-call";
+static IDroidUserNotificationRef gCallNote;
+static dispatch_queue_t callQueue(void) {
+  static dispatch_queue_t q;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ q = dispatch_queue_create("idroid.call", DISPATCH_QUEUE_SERIAL); });
+  return q;
+}
+
+static void cancelCallAlert(void) {
+  @synchronized(kCallDir) {
+    if (gCallNote) idroidNotificationCancel(gCallNote);
+  }
+}
+
+static void showCallAlert(void) {
+  NSString* ring = [NSString stringWithContentsOfFile:[kCallDir stringByAppendingPathComponent:@"ring"]
+                                             encoding:NSUTF8StringEncoding error:nil];
+  NSString* caller = [[ring ?: @"" stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
+      copy];
+  if (caller.length == 0) caller = @"Numero sconosciuto";
+  cancelCallAlert();
+  dispatch_async(callQueue(), ^{
+    NSDictionary* d = @{
+      @"AlertHeader" : @"Chiamata in arrivo",
+      @"AlertMessage" : caller,
+      @"DefaultButtonTitle" : @"Rispondi",
+      @"AlternateButtonTitle" : @"Rifiuta",
+      @"OtherButtonTitle" : @"Apri Android",
+    };
+    SInt32 err = 0;
+    IDroidUserNotificationRef note = idroidNotificationCreate(kCFAllocatorDefault, 60, 0, &err,
+                                                              (__bridge CFDictionaryRef)d);
+    if (!note) {
+      NSLog(@"call alert: %d", (int)err);
+      return;
+    }
+    @synchronized(kCallDir) { gCallNote = note; }
+    CFOptionFlags flags = 0;
+    SInt32 r = idroidNotificationReceiveResponse(note, 0, &flags);
+    @synchronized(kCallDir) { gCallNote = NULL; }
+    CFRelease(note);
+    if (r != 0) return;  // cancelled or timed out
+    NSString* answer = nil;
+    switch (flags & 0x3) {
+      case 0: answer = @"answer"; break;   // kCFUserNotificationDefaultResponse
+      case 1: answer = @"decline"; break;  // kCFUserNotificationAlternateResponse
+      case 2: answer = @"android"; break;  // kCFUserNotificationOtherResponse
+      default: return;
+    }
+    NSString* tmp = [kCallDir stringByAppendingPathComponent:@".answer"];
+    if ([answer writeToFile:tmp atomically:NO encoding:NSUTF8StringEncoding error:nil])
+      rename(tmp.fileSystemRepresentation,
+             [kCallDir stringByAppendingPathComponent:@"answer"].fileSystemRepresentation);
+  });
+}
+
 // Only fixed actions and Settings pages are accepted.
 static void runAction(char command) {
+  if (command == 'P') { showCallAlert(); return; }
+  if (command == 'p') { cancelCallAlert(); return; }
   if (command == 'D') { checkNetwork(); return; }
   if (command == 'R' || command == 'r') {
     const char *what = command == 'R' ? "lock" : "unlock";
