@@ -33,7 +33,7 @@ import java.nio.file.Files;
 final class CallAlert {
     private static final String TAG = "iDroidCall";
     private final Activity activity;
-    private final File dir;
+    private File dir;  // the guest's /private/var/tmp/idroid-call, set once the activity has a context
     private FileObserver observer;
     private boolean registered;
     private boolean ringing;
@@ -41,7 +41,6 @@ final class CallAlert {
 
     CallAlert(Activity activity) {
         this.activity = activity;
-        this.dir = new File(Device.PHONE.home(activity), "root/private/var/tmp/idroid-call");
     }
 
     private boolean granted(String permission) {
@@ -50,6 +49,7 @@ final class CallAlert {
 
     void start() {
         if (registered || !granted(Manifest.permission.READ_PHONE_STATE)) return;
+        if (dir == null) dir = new File(Device.PHONE.home(activity), "root/private/var/tmp/idroid-call");
         try {
             activity.registerReceiver(receiver, new IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED));
             registered = true;
