@@ -278,6 +278,16 @@ func configureCameraProfile(source []byte, lenses map[string]cameraLens) ([]byte
 				props[key] = *value
 			}
 		}
+		if cameraDepthLevel >= 2 {
+			// s26-fix: the module identity (CameraSetup.plist DefaultSensorIDs) the still
+			// image pipeline needs to configure Portrait's sensor.
+			if id, ok := map[string]int{"Back Camera": 0x0703, "Front Camera": 0x0714, ultraWideCamera: 0x0772}[name]; ok {
+				props["ModuleInfo"] = map[string]any{
+					"SensorID": id, "ModuleID": 1, "IntegratorID": 1, "LensID": 1,
+					"ModuleSerialNumber": fmt.Sprintf("IDROID%04X", id),
+				}
+			}
+		}
 		device["iDroidLensProperties"] = props
 		kind := cameraLensKinds[name]
 		device["iDroidStream"] = kind.stream
