@@ -433,8 +433,21 @@ static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
       @"NativeHeight" : wide ? @180 : @240,
       @"SupportedPixelFormats" : @[ @(IDROID_DISPARITY16), @(IDROID_DISPARITY32) ]
     };
+    // s26-fix: the horizontal field of view in degrees, which Core Media reads for formats with
+    // depth: from the Android lens's pixel size (um) and focal length (mm), else the iPhone's.
+    double fov = 69.4;
+    pthread_mutex_lock(&state->lock);
+    NSNumber *pixelSize = state->properties[@"PixelSize"], *focal = state->properties[@"FocalLength"];
+    pthread_mutex_unlock(&state->lock);
+    if ([pixelSize isKindOfClass:[NSNumber class]] && [focal isKindOfClass:[NSNumber class]] &&
+        pixelSize.doubleValue > 0 && focal.doubleValue > 0) {
+      double sensor = pixelSize.doubleValue * state->width / 1000.0;
+      double v = 2 * atan(sensor / (2 * focal.doubleValue)) * 180 / M_PI;
+      if (v > 20 && v < 130) fov = v;
+    }
     if (fmt) {
       *out = CFRetain((CFTypeRef) @[ @{
+        @"VideoFieldOfView" : @(fov),
         @"SupportedOutputs" :
             @{@"PrimaryScaler" : output, @"StillImage" : output, @"Depth" : depth},
         @"DepthEngineSupportedOutputConfigurations" : @[ @{
