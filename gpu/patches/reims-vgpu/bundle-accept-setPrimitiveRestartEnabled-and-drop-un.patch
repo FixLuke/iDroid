@@ -1,4 +1,4 @@
-From bb80d9d4fa8f14cca093990d013a97bbfa663203 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: FixLuke <FixLuke@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 19:44:48 +0100
 Subject: [PATCH] bundle: accept setPrimitiveRestartEnabled: and drop unknown
@@ -14,7 +14,7 @@ selector the render encoder does not answer instead of raising.
  2 files changed, 44 insertions(+), 1 deletion(-)
 
 diff --git a/guest/bundle/src/RgfxCommandObjects.mm b/guest/bundle/src/RgfxCommandObjects.mm
-index 753d7ba..00a6dc6 100644
+index 753d7ba3b35f7de209aad4e1aa3c724719d3aac3..00a6dc67a759749945bc916abe9961a1b26f9ec4 100644
 --- a/guest/bundle/src/RgfxCommandObjects.mm
 +++ b/guest/bundle/src/RgfxCommandObjects.mm
 @@ -5985,6 +5985,49 @@ RGFX_LOG_UNRECOGNIZED
@@ -68,7 +68,7 @@ index 753d7ba..00a6dc6 100644
  // first, as without a call, 1 the last (a triangle's third, strip triangle i's vertex i + 2, a
  // line's second), as the Intel UHD 630's encoder answers it (measured, macOS 26.7.1).
 diff --git a/guest/bundle/tests/protocol_members.txt b/guest/bundle/tests/protocol_members.txt
-index 845618c..f54e908 100644
+index 845618c6c5168a31653293e19e2265206848b4ad..f54e9083de88aef9d05fb613465ac80d09c3ac28 100644
 --- a/guest/bundle/tests/protocol_members.txt
 +++ b/guest/bundle/tests/protocol_members.txt
 @@ -1800,7 +1800,7 @@ setObjectIntersectionFunctionTables:withBufferRange: partial ray tracing
@@ -80,6 +80,3 @@ index 845618c..f54e908 100644
  setPrimitiveRestartEnabled:index: implemented
  setProvokingVertexMode: implemented
  setStencilCleared gap what Metal's encoder does with it is not established; this does nothing
--- 
-2.56.1
-
