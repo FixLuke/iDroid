@@ -93,6 +93,13 @@ func cameraCmd(args []string) error {
 	if err != nil {
 		return err
 	}
+	// s26-fix: how much of the depth experiment the profile takes, from the app's files
+	// directory (ROOT's parent): no file or 0, none; 1, the depth formats; 2, each device format
+	// offering them; 3, also the still image depth type.
+	cameraDepthLevel = 0
+	if raw, err := os.ReadFile(filepath.Join(root, "..", "camera-depth")); err == nil {
+		fmt.Sscanf(strings.TrimSpace(string(raw)), "%d", &cameraDepthLevel)
+	}
 	profile, err := configureCameraProfile(source, lenses)
 	if err != nil {
 		return err
@@ -135,6 +142,9 @@ func cameraCmd(args []string) error {
 	}
 	return publishCameraServices(filepath.Join(root, registryDir, registryFile))
 }
+
+// s26-fix: the depth experiment's level (cameraCmd).
+var cameraDepthLevel int
 
 func configureCameraProfile(source []byte, lenses map[string]cameraLens) ([]byte, error) {
 	var profile map[string]any
@@ -235,11 +245,14 @@ func configureCameraProfile(source []byte, lenses map[string]cameraLens) ([]byte
 		device["stillImageNoiseReductionAndFusionScheme"] = 0
 		device["MultiStream"] = map[string]any{"AVCaptureSessionPresets": presets, "AVCaptureDeviceFormats": formats,
 			"FigCaptureStreamFormats": map[string]any{format: map[string]any{"SensorWidth": lens.Width, "SensorHeight": lens.Height, "MaxFrameRate": 30}}}
-		if name == "Back Camera" && len(dualDepth) > 0 {
+		if name == "Back Camera" && len(dualDepth) > 0 && cameraDepthLevel > 0 {
 			// s26-fix: depth for Portrait. Each format offers the Dual Wide's depth sizes of its
 			// own shape (4:3 or 16:9); the stream's depth engine makes 320-wide disparity.
 			device["MultiStream"].(map[string]any)["DepthDataFormats"] = dualDepth
 			for f, v := range formats {
+				if cameraDepthLevel < 2 {
+					break
+				}
 				entry, ok := v.(map[string]any)
 				if !ok || f == "Common" {
 					continue
@@ -255,8 +268,10 @@ func configureCameraProfile(source []byte, lenses map[string]cameraLens) ([]byte
 					entry["SupportedDepthDataFormats"] = []any{"160x90", "320x180"}
 				}
 			}
-			device["stillImageDepthDataType"] = 8
-			device["PortraitEffectsMatteMainImageDownscalingFactor"] = 2
+			if cameraDepthLevel >= 3 {
+				device["stillImageDepthDataType"] = 8
+				device["PortraitEffectsMatteMainImageDownscalingFactor"] = 2
+			}
 		}
 		if lens.HasAutoFocus != nil {
 			device["hasAutoFocus"] = *lens.HasAutoFocus
