@@ -25,7 +25,7 @@ final class QuickButton extends FrameLayout {
     private float height, downX, downY;
     private int startX, startY, x, y;
 
-    QuickButton(Context context, SharedPreferences prefs, Drawable background, Runnable show, Runnable home) {
+    QuickButton(Context context, SharedPreferences prefs, Drawable background, Runnable show, Runnable home, Runnable leave) {
         super(context);
         this.prefs = prefs;
         right = prefs.getBoolean(RIGHT, true);
@@ -39,7 +39,17 @@ final class QuickButton extends FrameLayout {
         button.setColorFilter(context.getColor(R.color.text_primary));
         button.setScaleType(ImageButton.ScaleType.CENTER);
         button.setContentDescription(context.getString(R.string.nav_title));
-        button.setOnClickListener(v -> show.run());
+        // s26-fix: a double tap leaves iOS for Android; a single tap still opens quick actions.
+        button.setOnClickListener(v -> {
+            if (pendingShow != null) {
+                v.removeCallbacks(pendingShow);
+                pendingShow = null;
+                leave.run();
+                return;
+            }
+            pendingShow = () -> { pendingShow = null; show.run(); };
+            v.postDelayed(pendingShow, ViewConfiguration.getDoubleTapTimeout());
+        });
         button.setOnLongClickListener(v -> { home.run(); return true; });
         button.setOnTouchListener(this::touch);
         int size = Math.round(48 * density);
@@ -91,6 +101,7 @@ final class QuickButton extends FrameLayout {
         }
     }
 
+    private Runnable pendingShow;
     private final Runnable hold = this::holdForHome;
 
     private void holdForHome() {
