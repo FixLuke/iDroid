@@ -854,9 +854,11 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                     float pw = w * (notch ? NOTCH_WIDTH_FRAC : ISLAND_WIDTH_FRAC);
                     float ph = w * (notch ? NOTCH_HEIGHT_FRAC : ISLAND_HEIGHT_FRAC);
                     if (!notch && hole != null) {
-                        // s26-fix: never thinner than the camera hole, so the pill hides all of it.
-                        float need = Math.min(hole[2], hole[3]) + w * 0.012f;
-                        if (ph < need) { pw *= need / ph; ph = need; }
+                        // s26-fix: hug the camera hole as the iPhone's island hugs its cameras:
+                        // a third thicker than the hole's diameter, the island's own proportions.
+                        float need = Math.min(hole[2], hole[3]) * 1.35f;
+                        pw *= need / ph;
+                        ph = need;
                     }
                     // Use the camera only when the hole rect actually overlaps the panel on the
                     // expected edge; a side-edge or off-panel camera falls back to the centred
@@ -912,8 +914,9 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                         // hole when Android reports one there.
                         float pw = h * ISLAND_HEIGHT_FRAC, ph = h * ISLAND_WIDTH_FRAC;  // turned 90°
                         if (hole != null) {
-                            float need = Math.min(hole[2], hole[3]) + h * 0.012f;
-                            if (pw < need) { ph *= need / pw; pw = need; }
+                            float need = Math.min(hole[2], hole[3]) * 1.35f;
+                            ph *= need / pw;
+                            pw = need;
                         }
                         boolean leftEdge = q == 1;
                         boolean sideHole = hole != null && (leftEdge ? hole[0] < left + w * 0.25f
