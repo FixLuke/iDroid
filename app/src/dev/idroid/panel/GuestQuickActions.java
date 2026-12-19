@@ -63,10 +63,16 @@ final class GuestQuickActions {
         if (show && floating == null) {
             floating = new QuickButton(activity, prefs, background(24,
                     activity.getColor(R.color.quick_handle_top),
-                    activity.getColor(R.color.quick_handle_bottom)), this::show, panel::home);
+                    activity.getColor(R.color.quick_handle_bottom)), this::show, panel::home, this::toAndroid);
             floating.attach(activity.findViewById(android.R.id.content));
         }
         if (floating != null) floating.setVisibility(show ? View.VISIBLE : View.GONE);
+    }
+
+    /** s26-fix: send iDroid to the background; iOS keeps running and Android takes the input. */
+    private void toAndroid() {
+        close();
+        activity.moveTaskToBack(true);
     }
 
     private void close() {
@@ -188,6 +194,8 @@ final class GuestQuickActions {
             if (panel.backStart(0, panel.getHeight() / 2f)) panel.backEnd(true);
         });
         button(navigation, R.drawable.ic_tray_switcher, R.string.nav_switcher, panel::appSwitcher);
+        // s26-fix: leave iOS for Android, as Android's Home does: iOS keeps running, input goes to Android.
+        button(row(box), R.drawable.ic_ui_home_vm, R.string.nav_to_android, this::toAndroid);
         LinearLayout top = row(box);
         button(top, R.drawable.nav_assist, R.string.nav_enable_assist, () -> guest('E'));
         ImageButton control = button(top, R.drawable.nav_control, R.string.nav_control, () -> guest('C'));

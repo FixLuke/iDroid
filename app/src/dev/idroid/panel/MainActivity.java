@@ -154,6 +154,7 @@ public final class MainActivity extends Activity {
     private Kernel.EndListener end;  // Kernel.onEnd while this activity is the one
     private BootHelp bootHelp;
     private boolean watch;
+    static final String ROTATE_IN_PLACE = "rotate_in_place";  // s26-fix, phone only, default on
     private boolean mac;
     private android.widget.FrameLayout macRoot;
     private int lastDensityDpi;
@@ -311,6 +312,8 @@ public final class MainActivity extends Activity {
         } else if (watch) {
             setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         } else {
+            MotionSensors.inPlace = device == Device.PHONE
+                    && getSharedPreferences("panel", MODE_PRIVATE).getBoolean(ROTATE_IN_PLACE, true);
             orientationLock = new OrientationLockSync(this, device, this::syncRequestedOrientation,
                     () -> panel != null && panel.orientationSettled(),
                     () -> { if (panel != null) panel.resyncOrientation(); });
@@ -766,6 +769,8 @@ public final class MainActivity extends Activity {
 
     private void applyRequestedOrientation(int orientation) {
         if (watch || mac || isFinishing() || isDestroyed() || isInPictureInPictureMode()) return;
+        // s26-fix: on a phone Android's window stays portrait; iOS turns inside it (MotionSensors.inPlace).
+        if (MotionSensors.inPlace) orientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
         if (orientation != appliedOrientation) {
             appliedOrientation = orientation;
             panel.setPortraitLocked(orientation == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);

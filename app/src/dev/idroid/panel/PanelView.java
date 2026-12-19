@@ -853,6 +853,11 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                     // the notch hugs the edge.
                     float pw = w * (notch ? NOTCH_WIDTH_FRAC : ISLAND_WIDTH_FRAC);
                     float ph = w * (notch ? NOTCH_HEIGHT_FRAC : ISLAND_HEIGHT_FRAC);
+                    if (!notch && hole != null) {
+                        // s26-fix: never thinner than the camera hole, so the pill hides all of it.
+                        float need = Math.max(hole[2], hole[3]) + w * 0.012f;
+                        if (ph < need) { pw *= need / ph; ph = need; }
+                    }
                     // Use the camera only when the hole rect actually overlaps the panel on the
                     // expected edge; a side-edge or off-panel camera falls back to the centred
                     // margin placement so the cutout is not dragged into the guest's middle or a
@@ -902,11 +907,24 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                         float pillTop = Math.max(top, Math.min(top + h - ph, cy - ph / 2f));
                         islandPill.set(sideX, pillTop, sideX + pw, pillTop + ph);
                     } else {
-                        // Island: top-centre of the panel, portrait pill size (sized off the height).
-                        float pw = h * ISLAND_WIDTH_FRAC, ph = h * ISLAND_HEIGHT_FRAC;
-                        float pillLeft = left + (w - pw) / 2f;
-                        islandPill.set(pillLeft, top + h * ISLAND_MARGIN_FRAC, pillLeft + pw,
-                                top + h * ISLAND_MARGIN_FRAC + ph);
+                        // s26-fix: the island stays over the camera as on a real iPhone: upright on
+                        // the camera's side edge (left for q == 1, right for q == 3), centred on the
+                        // hole when Android reports one there.
+                        float pw = h * ISLAND_HEIGHT_FRAC, ph = h * ISLAND_WIDTH_FRAC;  // turned 90°
+                        if (hole != null) {
+                            float need = Math.max(hole[2], hole[3]) + h * 0.012f;
+                            if (pw < need) { ph *= need / pw; pw = need; }
+                        }
+                        boolean leftEdge = q == 1;
+                        boolean sideHole = hole != null && (leftEdge ? hole[0] < left + w * 0.25f
+                                : hole[0] > left + w * 0.75f);
+                        float cx = sideHole ? hole[0]
+                                : leftEdge ? left + h * ISLAND_MARGIN_FRAC + pw / 2f
+                                : left + w - h * ISLAND_MARGIN_FRAC - pw / 2f;
+                        float cy = sideHole ? hole[1] : top + h / 2f;
+                        float pillLeft = Math.max(left, Math.min(left + w - pw, cx - pw / 2f));
+                        float pillTop = Math.max(top, Math.min(top + h - ph, cy - ph / 2f));
+                        islandPill.set(pillLeft, pillTop, pillLeft + pw, pillTop + ph);
                     }
                     cutoutQuadrant = q;
                 }
@@ -1270,6 +1288,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                     c.drawRect(pill.left, pill.top, pill.right, pill.top + r, islandPaint);
                 }
             } else {
+                r = Math.min(pill.width(), pill.height()) / 2f;  // s26-fix: upright in landscape
                 c.drawRoundRect(pill, r, r, islandPaint);
             }
         }

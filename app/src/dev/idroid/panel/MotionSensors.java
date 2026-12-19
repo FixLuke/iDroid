@@ -286,8 +286,16 @@ final class MotionSensors implements SensorEventListener {
         link.sensor(0, ORIENTATION, effectiveOrientation(), 0, 1);
     }
 
+    /**
+     * s26-fix: phone rotation "in place". Android's window stays portrait, as an iPhone's panel
+     * does, and iOS takes its orientation from gravity: an app that turns draws itself turned on
+     * the upright panel, the Home Screen stays as it is, and no letterbox bands appear.
+     */
+    static volatile boolean inPlace;
+
     /** Syncs iOS's UIDeviceOrientation directly with Android's display quarter-turns (0..3). */
     synchronized void setDisplayQuarterTurns(int q) {
+        if (inPlace) return;  // gravity drives it (orientation listener)
         int orient;
         switch (q & 3) {
             case 1:  orient = 3; break;  // LandscapeLeft (90 deg CCW)
@@ -340,7 +348,12 @@ final class MotionSensors implements SensorEventListener {
             synchronized (MotionSensors.this) {
                 int fromG = MotionAxes.fromGravity(e.values, G, cachedPortraitRotation, effectiveOrientation());
                 int nextFlat = (fromG == 5 || fromG == 6) ? fromG : 0;
-                boolean unchanged = nextFlat == flatOrientation;
+                boolean turned = false;
+                if (inPlace && fromG >= 1 && fromG <= 4 && fromG != displayOrientation) {
+                    displayOrientation = fromG;
+                    turned = true;
+                }
+                boolean unchanged = nextFlat == flatOrientation && !turned;
                 boolean forced = reportOrientation;
                 if (unchanged && !forced) return;
                 reportOrientation = false;
