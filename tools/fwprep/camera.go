@@ -147,6 +147,16 @@ func configureCameraProfile(source []byte, lenses map[string]cameraLens) ([]byte
 	// The back camera's preset names, which the ultra wide device takes where it has none.
 	backPresets := map[string]any{}
 	hasFront := false
+	// s26-fix: the depth formats of D27's Back Dual Wide Camera, which the back camera takes so
+	// the guest provider's depth engine (synthetic or Android's estimated depth) can feed Portrait.
+	var dualDepth map[string]any
+	for _, entry := range devices {
+		device, _ := entry.(map[string]any)
+		if unique, _ := device["uniqueName"].(string); unique == "Back Dual Wide Camera" {
+			multi, _ := device["MultiStream"].(map[string]any)
+			dualDepth, _ = multi["DepthDataFormats"].(map[string]any)
+		}
+	}
 	for _, entry := range devices {
 		device, _ := entry.(map[string]any)
 		switch unique, _ := device["uniqueName"].(string); unique {
@@ -218,6 +228,29 @@ func configureCameraProfile(source []byte, lenses map[string]cameraLens) ([]byte
 		device["stillImageNoiseReductionAndFusionScheme"] = 0
 		device["MultiStream"] = map[string]any{"AVCaptureSessionPresets": presets, "AVCaptureDeviceFormats": formats,
 			"FigCaptureStreamFormats": map[string]any{format: map[string]any{"SensorWidth": lens.Width, "SensorHeight": lens.Height, "MaxFrameRate": 30}}}
+		if name == "Back Camera" && len(dualDepth) > 0 {
+			// s26-fix: depth for Portrait. Each format offers the Dual Wide's depth sizes of its
+			// own shape (4:3 or 16:9); the stream's depth engine makes 320-wide disparity.
+			device["MultiStream"].(map[string]any)["DepthDataFormats"] = dualDepth
+			for f, v := range formats {
+				entry, ok := v.(map[string]any)
+				if !ok || f == "Common" {
+					continue
+				}
+				w, _ := entry["Width"].(int)
+				h, _ := entry["Height"].(int)
+				if w <= 0 || h <= 0 {
+					continue
+				}
+				if w*3 == h*4 {
+					entry["SupportedDepthDataFormats"] = []any{"160x120", "320x240"}
+				} else if w*9 == h*16 {
+					entry["SupportedDepthDataFormats"] = []any{"160x90", "320x180"}
+				}
+			}
+			device["stillImageDepthDataType"] = 8
+			device["PortraitEffectsMatteMainImageDownscalingFactor"] = 2
+		}
 		if lens.HasAutoFocus != nil {
 			device["hasAutoFocus"] = *lens.HasAutoFocus
 			if !*lens.HasAutoFocus {

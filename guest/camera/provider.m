@@ -293,6 +293,57 @@ static int torch_set_level(struct StreamState *state, CFTypeRef v) {
   return 0;
 }
 
+// s26-fix: depth for Portrait. The stream offers a depth engine whose "Depth" output carries
+// disparity (DisparityFloat16 / DisparityFloat32). Until Android sends estimated depth, the
+// disparity is synthetic: a near subject in the middle of a far background.
+#define IDROID_DISPARITY16 0x68646973u /* 'hdis' */
+#define IDROID_DISPARITY32 0x66646973u /* 'fdis' */
+
+// Every property Core Media asks for or sets that the provider does not otherwise know, once,
+// in the guest's /private/var/tmp (the app can read it), so depth support can follow it.
+static void probe_log(const char *op, CFStringRef k, CFTypeRef v) {
+  static NSMutableSet *seen;
+  static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+  pthread_mutex_lock(&lock);
+  if (!seen) seen = [[NSMutableSet alloc] init];
+  NSString *key = [NSString stringWithFormat:@"%s %@", op, (NSString *)k];
+  BOOL fresh = ![seen containsObject:key];
+  if (fresh) [seen addObject:key];
+  pthread_mutex_unlock(&lock);
+  if (!fresh) return;
+  FILE *f = fopen("/private/var/tmp/idroid-camera-props.log", "a");
+  if (!f) return;
+  NSString *desc = v ? [[(id)v description] stringByReplacingOccurrencesOfString:@"\n" withString:@" "] : @"";
+  if (desc.length > 600) desc = [desc substringToIndex:600];
+  fprintf(f, "%s %s %s\n", op, [(NSString *)k UTF8String], desc.UTF8String ?: "");
+  fclose(f);
+}
+
+static bool fill_disparity(CVPixelBufferRef pixel) {
+  OSType format = CVPixelBufferGetPixelFormatType(pixel);
+  if ((format != IDROID_DISPARITY16 && format != IDROID_DISPARITY32) ||
+      CVPixelBufferLockBaseAddress(pixel, 0))
+    return false;
+  size_t w = CVPixelBufferGetWidth(pixel), h = CVPixelBufferGetHeight(pixel);
+  size_t row = CVPixelBufferGetBytesPerRow(pixel);
+  uint8_t *base = CVPixelBufferGetBaseAddress(pixel);
+  for (size_t y = 0; y < h; ++y) {
+    for (size_t x = 0; x < w; ++x) {
+      // Disparity is 1/metres: about 1.2 m for the subject, 5 m behind it, a soft edge between.
+      float dx = ((float)x - w * 0.5f) / (w * 0.28f), dy = ((float)y - h * 0.55f) / (h * 0.42f);
+      float r = sqrtf(dx * dx + dy * dy);
+      float t = r < 0.85f ? 1.f : r > 1.15f ? 0.f : (1.15f - r) / 0.3f;
+      float disparity = 0.2f + t * (0.83f - 0.2f);
+      if (format == IDROID_DISPARITY32)
+        ((float *)(base + y * row))[x] = disparity;
+      else
+        ((__fp16 *)(base + y * row))[x] = (__fp16)disparity;
+    }
+  }
+  CVPixelBufferUnlockBaseAddress(pixel, 0);
+  return true;
+}
+
 static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
                        CFTypeRef *out) {
   (void)a;
@@ -318,7 +369,16 @@ static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
     @"SupportedColorSpaces" : @[ @0 ],
     @"FormatIndex" : @0,
     @"PortType" : (NSString *)state->port,
-    @"UniqueID" : (NSString *)state->unique
+    @"UniqueID" : (NSString *)state->unique,
+    // s26-fix: the depth engine (see fill_disparity).
+    @"SupportedDepthPerspectivePortTypes" : @[ (NSString *)state->port ],
+    @"DepthEngineSupportedOutputConfigurations" : @[
+      @{@"Width" : @320, @"Height" : @240,
+        @"PixelFormats" : @[ @(IDROID_DISPARITY16), @(IDROID_DISPARITY32) ]},
+      @{@"Width" : @320, @"Height" : @180,
+        @"PixelFormats" : @[ @(IDROID_DISPARITY16), @(IDROID_DISPARITY32) ]}
+    ],
+    @"DepthEngineEnabled" : @NO
   };
   if (CFEqual(k, CFSTR("TorchLevel"))) {
     if (!torch_host_has_flash(state)) return -12784;
@@ -353,9 +413,11 @@ static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
   pthread_mutex_unlock(&state->lock);
   v = values[(NSString *)k];
   if (v) {
+    if (CFStringFind(k, CFSTR("Depth"), 0).location != kCFNotFound) probe_log("copy-depth", k, NULL);
     *out = CFRetain((CFTypeRef)v);
     return 0;
   }
+  if (!CFEqual(k, CFSTR("SupportedFormatsArray"))) probe_log("copy-unknown", k, NULL);
   if (CFEqual(k, CFSTR("SupportedFormatsArray"))) {
     CMFormatDescriptionRef fmt = NULL;
     CMVideoFormatDescriptionCreate(NULL, 0x34323076, state->width, state->height, NULL, &fmt);
@@ -402,6 +464,7 @@ static int set(CFTypeRef o, CFStringRef k, CFTypeRef v) {
     pthread_mutex_unlock(&state->lock);
     return err;
   }
+  probe_log("set", k, v);
   id old = nil;
   pthread_mutex_lock(&state->lock);
   if (!state->properties)
@@ -604,7 +667,13 @@ static void pump(CFTypeRef stream, int fd, uint64_t session, CFStringRef port) {
                   NULL, pool, still ? NULL : (CFDictionaryRef)limits, &pixel))
             continue;  // a busy pool must not starve the other consumers
           OSType format = CVPixelBufferGetPixelFormatType(pixel);
-          if ((format != kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange &&
+          if (format == IDROID_DISPARITY16 || format == IDROID_DISPARITY32) {
+            // s26-fix: the depth engine's output, made for this frame.
+            if (!fill_disparity(pixel)) {
+              CVPixelBufferRelease(pixel);
+              continue;
+            }
+          } else if ((format != kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange &&
                format != kCVPixelFormatType_420YpCbCr8BiPlanarFullRange) ||
               !fill_nv12(pixel, buf + 8, frameWidth, frameHeight)) {
             CVPixelBufferRelease(pixel);
@@ -617,9 +686,10 @@ static void pump(CFTypeRef stream, int fd, uint64_t session, CFStringRef port) {
             base = CMClockGetTime(CMClockGetHostTimeClock());
           }
           CMTime pts = CMTimeAdd(base, CMTimeMake(ts - first, 1000000000));
-          CVBufferSetAttachment(pixel, kCVImageBufferYCbCrMatrixKey,
-                                kCVImageBufferYCbCrMatrix_ITU_R_601_4,
-                                kCVAttachmentMode_ShouldPropagate);
+          if (format != IDROID_DISPARITY16 && format != IDROID_DISPARITY32)
+            CVBufferSetAttachment(pixel, kCVImageBufferYCbCrMatrixKey,
+                                  kCVImageBufferYCbCrMatrix_ITU_R_601_4,
+                                  kCVAttachmentMode_ShouldPropagate);
           CVBufferSetAttachment(pixel, CFSTR("MetadataDictionary"),
                                 (CFTypeRef) @{@"PortType" : (NSString *)port},
                                 kCVAttachmentMode_ShouldPropagate);
