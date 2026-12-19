@@ -392,6 +392,7 @@ static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
   pthread_mutex_lock(&state->lock);
   id v = state->properties[(NSString *)k];
   if (v) {
+    if (CFEqual(k, CFSTR("ModuleInfo"))) probe_log("copy", k, NULL);
     *out = CFRetain((CFTypeRef)v);
     pthread_mutex_unlock(&state->lock);
     return 0;
@@ -400,7 +401,7 @@ static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
     NSMutableDictionary *props = [NSMutableDictionary dictionary];
     for (NSString *name in values)
       props[name] = [NSDictionary dictionary];
-    for (NSString *name in @[@"PixelSize", @"FocalLength", @"LensFNumber"])
+    for (NSString *name in @[@"PixelSize", @"FocalLength", @"LensFNumber", @"ModuleInfo"])
       if (state->properties[name]) props[name] = empty;
     pthread_mutex_unlock(&state->lock);
     if (torch_host_has_flash(state))
