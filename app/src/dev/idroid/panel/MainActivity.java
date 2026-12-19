@@ -154,6 +154,7 @@ public final class MainActivity extends Activity {
     private Kernel.EndListener end;  // Kernel.onEnd while this activity is the one
     private BootHelp bootHelp;
     private boolean watch;
+    private final CallAlert callAlert = new CallAlert(this);  // s26-fix
     static final String ROTATE_IN_PLACE = "rotate_in_place";  // s26-fix, phone only, default on
     private boolean mac;
     private android.widget.FrameLayout macRoot;
@@ -856,6 +857,7 @@ public final class MainActivity extends Activity {
             return;
         }
         resumed = true;
+        if (!watch && !mac) callAlert.start();  // s26-fix
         syncMacDisplay();
         if (quickActions != null) quickActions.setActive(!isInPictureInPictureMode());
         if (mic != null) mic.focus(hasWindowFocus() && !isInPictureInPictureMode());
@@ -880,6 +882,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         resumed = false;
+        callAlert.stop();  // s26-fix
         returnKey.cancel();
         volumeKeys.cancel();
         if (bootHelp != null) bootHelp.hide();
