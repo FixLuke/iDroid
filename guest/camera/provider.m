@@ -357,7 +357,7 @@ static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
         @"PixelFormat" : @0x34323076};
   NSDictionary *values = @{
     @"VideoOutputsColorInfo" :
-        @{@"PrimaryScaler" : empty, @"StillImage" : empty},
+        @{@"PrimaryScaler" : empty, @"StillImage" : empty, @"Depth" : empty},
     @"MultipleOutputSupportEnabled" : @YES,
     @"VideoOutputConfigurations" :
         @{@"PrimaryScaler" : configuration, @"StillImage" : configuration},
@@ -417,7 +417,7 @@ static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
     *out = CFRetain((CFTypeRef)v);
     return 0;
   }
-  if (!CFEqual(k, CFSTR("SupportedFormatsArray"))) probe_log("copy-unknown", k, NULL);
+  probe_log(CFEqual(k, CFSTR("SupportedFormatsArray")) ? "copy" : "copy-unknown", k, NULL);
   if (CFEqual(k, CFSTR("SupportedFormatsArray"))) {
     CMFormatDescriptionRef fmt = NULL;
     CMVideoFormatDescriptionCreate(NULL, 0x34323076, state->width, state->height, NULL, &fmt);
@@ -426,10 +426,21 @@ static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
       @"NativeHeight" : @(state->height),
       @"SupportedPixelFormats" : @[ @0x34323076, @0x34323066 ]
     };
+    // s26-fix: the depth engine's output (fill_disparity), in the sensor's shape.
+    bool wide = state->width * 3 != state->height * 4;
+    NSDictionary *depth = @{
+      @"NativeWidth" : @320,
+      @"NativeHeight" : wide ? @180 : @240,
+      @"SupportedPixelFormats" : @[ @(IDROID_DISPARITY16), @(IDROID_DISPARITY32) ]
+    };
     if (fmt) {
       *out = CFRetain((CFTypeRef) @[ @{
         @"SupportedOutputs" :
-            @{@"PrimaryScaler" : output, @"StillImage" : output},
+            @{@"PrimaryScaler" : output, @"StillImage" : output, @"Depth" : depth},
+        @"DepthEngineSupportedOutputConfigurations" : @[ @{
+          @"Width" : @320, @"Height" : wide ? @180 : @240,
+          @"PixelFormats" : @[ @(IDROID_DISPARITY16), @(IDROID_DISPARITY32) ]
+        } ],
         @"SensorWidth" : @(state->width),
         @"SensorHeight" : @(state->height),
         @"FormatDescription" : (id)fmt,
